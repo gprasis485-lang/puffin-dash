@@ -84,8 +84,33 @@ function beep(f1,f2,d,type='square',v=.08){
   }catch(e){}
 }
 
+// background tune: an original seaside loop in C major
+let mTimer=null,mNext=0,mStep=0;
+const MP=[[0,4,7],[-3,0,4],[5,9,12],[7,11,14]];
+const MM=[7,null,4,null,7,null,9,null,7,null,4,null,2,null,null,null,4,null,5,null,7,null,12,null,11,null,9,null,7,null,null,null];
+function pl(tm,n,d,v,type='triangle'){const o=ac.createOscillator(),g=ac.createGain();o.type=type;o.frequency.value=440*Math.pow(2,(n-69)/12);g.gain.setValueAtTime(.0001,tm);g.gain.linearRampToValueAtTime(v,tm+.01);g.gain.exponentialRampToValueAtTime(.001,tm+d);o.connect(g).connect(ac.destination);o.start(tm);o.stop(tm+d+.05)}
+function mSched(){
+  const sx=60/112/4;
+  while(mNext<ac.currentTime+.12){
+    const s=mStep%16,ch=MP[Math.floor(mStep/16)%4],tm=mNext;
+    if(s%8===0)pl(tm,48+ch[0],sx*3.5,.14,'sine');
+    if(s%8===4)pl(tm,55+ch[0],sx*2,.08,'sine');
+    if(s%2===0)pl(tm,60+ch[(s/2)%3],sx*1.6,.035);
+    if(s%4===2)pl(tm,96,sx*.3,.012,'square');
+    const m=MM[mStep%32];if(m!==null&&mStep>=32)pl(tm,72+m,sx*2.8,.07);
+    mNext+=sx;mStep++;
+  }
+}
+function musicGo(){
+  if(!sound||mTimer)return;
+  try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();ac.resume&&ac.resume()}catch(e){return}
+  mNext=ac.currentTime+.05;mSched();mTimer=setInterval(mSched,25);
+}
+function musicHalt(){clearInterval(mTimer);mTimer=null}
+
 function flap(){
   if(paused)return;
+  musicGo();
   if(state==='ready'){state='play';reset();}
   else if(state==='over'){if(t-overAt<.45)return;state='ready';reset();draw();return;}
   bird.vy=FLAP;bird.wing=1;beep(520,880,.09,'triangle',.07);
@@ -231,8 +256,8 @@ function loop(now){
   draw();requestAnimationFrame(loop);
 }
 
-function togglePause(){if(state==='play'){paused=!paused}}
-function toggleSound(){sound=!sound;sndBtn.textContent='Sound: '+(sound?'on':'off');try{localStorage.setItem('puffinSnd',sound?'1':'0')}catch(e){}}
+function togglePause(){if(state==='play'){paused=!paused;paused?musicHalt():musicGo()}}
+function toggleSound(){sound=!sound;sound?musicGo():musicHalt();sndBtn.textContent='Sound: '+(sound?'on':'off');try{localStorage.setItem('puffinSnd',sound?'1':'0')}catch(e){}}
 scr.addEventListener('pointerdown',e=>{e.preventDefault();scr.focus();flap()});
 addEventListener('keydown',e=>{
   if(e.code==='Space'||e.code==='ArrowUp'||e.code==='KeyW'){e.preventDefault();if(!e.repeat)flap()}
@@ -240,7 +265,7 @@ addEventListener('keydown',e=>{
   else if(e.code==='KeyM')toggleSound();
 });
 sndBtn.addEventListener('click',toggleSound);
-document.addEventListener('visibilitychange',()=>{if(document.hidden&&state==='play')paused=true});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){musicHalt();if(state==='play')paused=true}});
 
 resize();reset();
 if(document.fonts)document.fonts.ready.then(draw);
