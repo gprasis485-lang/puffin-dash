@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Star Drift</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@600;800&family=Nunito:wght@600;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: tense but friendly space arcade
+   IDEA: a little rocket threading an asteroid belt
+   PICTURE: the game itself, deep space with drifting rocks and golden stars
+   COLOUR and TYPE: ink-blue space, warm rock browns, gold stars, cyan shield; Orbitron + Nunito
+   LAYOUT: small title row, tall screen, hint beneath */
+:root{color-scheme:dark;--bg:#050816;--ink:#eef3ff;--gold:#ffcf4a;--cy:#5ee7ff}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:radial-gradient(100% 70% at 50% 0%,#16204a,var(--bg) 70%);color:var(--ink);font:16px/1.5 Nunito,system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;overflow-x:clip}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+header{width:min(100% - 24px,560px);display:flex;justify-content:space-between;align-items:baseline;padding:14px 4px 8px;gap:12px}
+h1{margin:0;font:800 clamp(24px,5vw,34px)/1.05 Orbitron,sans-serif;letter-spacing:1px}
+header a{color:var(--gold);font-weight:800;font-size:15px}
+.cab{width:min(100% - 24px,520px);flex:1;max-height:780px;min-height:420px;background:#000;border-radius:20px;padding:8px;box-shadow:0 0 0 2px #1f2a5a,0 20px 50px #000a;display:flex}
+.screen{position:relative;flex:1;border-radius:13px;overflow:hidden;touch-action:none;cursor:crosshair;outline:none;user-select:none;-webkit-user-select:none}
+.screen:focus-visible{box-shadow:0 0 0 3px var(--gold)}
+canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.bar{width:min(100% - 24px,520px);display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;padding:12px 4px 20px;font-size:14px;color:#c3cbef}
+kbd{font:800 13px Nunito,sans-serif;background:#ffffff1f;border-radius:6px;padding:2px 7px;color:#fff}
+button{font:800 15px Nunito,sans-serif;background:var(--gold);color:#222;border:0;border-radius:12px;min-height:44px;padding:0 16px;cursor:pointer}
+button:focus-visible{outline:3px solid #fff;outline-offset:2px}
+</style>
+</head>
+<body>
+<header><h1>Star Drift</h1><a href="../">All games</a></header>
+<div class="cab"><div class="screen" id="screen" tabindex="0" aria-label="Game screen. Use arrow keys or drag to steer."><canvas id="c"></canvas></div></div>
+<div class="bar"><span><kbd>←</kbd><kbd>→</kbd> or drag to steer · grab gold stars, dodge rocks · <kbd>P</kbd> pause</span><button id="snd" type="button">Sound: on</button></div>
+<script>
+{
+const cv=document.getElementById('c'),ctx=cv.getContext('2d'),scr=document.getElementById('screen'),sndBtn=document.getElementById('snd');
+const H=640;let W=380,scale=1;
+let state='ready',ship,rocks,golds,shields,parts,score,best=0,lives,t=0,runT=0,spawnR=0,spawnG=0,spawnS=0,inv=0,shieldT=0,paused=false,overAt=0;
+const keys={};let pointerX=null,sound=true;
+try{best=+localStorage.getItem('driftBest')||0;sound=localStorage.getItem('arcadeSnd')!=='0'}catch(e){}
+sndBtn.textContent='Sound: '+(sound?'on':'off');
+const starsBg=Array.from({length:140},()=>({x:Math.random(),y:Math.random()*H,z:Math.random()*.9+.1}));
+function resize(){const r=scr.getBoundingClientRect(),d=Math.min(devicePixelRatio||1,2);scale=r.height/H;W=r.width/scale;cv.width=Math.round(r.width*d);cv.height=Math.round(r.height*d);ctx.setTransform(d*scale,0,0,d*scale,0,0)}
+const ro=new ResizeObserver(resize);ro.observe(scr);
+
+/* audio */
+let ac=null,mTimer=null,mNext=0,mStep=0,nb=null;
+function A(){if(!ac)try{ac=new (window.AudioContext||window.webkitAudioContext)();nb=ac.createBuffer(1,ac.sampleRate*.4,ac.sampleRate);const d=nb.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1}catch(e){}return ac}
+function tone(n,d,v,type='triangle',when=0,slide=0){if(!sound||!A())return;const tm=ac.currentTime+when,o=ac.createOscillator(),g=ac.createGain();o.type=type;o.frequency.setValueAtTime(440*Math.pow(2,(n-69)/12),tm);if(slide)o.frequency.exponentialRampToValueAtTime(440*Math.pow(2,(n+slide-69)/12),tm+d);g.gain.setValueAtTime(.0001,tm);g.gain.linearRampToValueAtTime(v,tm+.008);g.gain.exponentialRampToValueAtTime(.001,tm+d);o.connect(g).connect(ac.destination);o.start(tm);o.stop(tm+d+.05)}
+function hiss(d,v,f,when=0){if(!sound||!A())return;const tm=ac.currentTime+when,s=ac.createBufferSource(),fl=ac.createBiquadFilter(),g=ac.createGain();s.buffer=nb;fl.type='highpass';fl.frequency.value=f;g.gain.setValueAtTime(v,tm);g.gain.exponentialRampToValueAtTime(.001,tm+d);s.connect(fl).connect(g).connect(ac.destination);s.start(tm);s.stop(tm+d)}
+const PROG=[[0,3,7],[-4,0,3],[-2,2,5],[-5,-2,2]];
+function mSched(){const sx=60/112/4;while(mNext<ac.currentTime+.12){const s=mStep%16,ch=PROG[Math.floor(mStep/16)%4],dt=mNext-ac.currentTime;
+  if(s%4===0)tone(45+ch[0]-12,.18,.2,'sine',dt,-12);
+  if(s%4===2)hiss(.05,.05,7000,dt);
+  if(s%2===1)tone(45+ch[0],sx*.9,.06,'sawtooth',dt);
+  tone(69+ch[s%3]+(s>=8?12:0),sx*.8,.022,'square',dt);
+  mNext+=sx;mStep++}}
+function musicGo(){if(!sound||mTimer||!A())return;ac.resume&&ac.resume();mNext=ac.currentTime+.05;mSched();mTimer=setInterval(mSched,25)}
+function musicHalt(){clearInterval(mTimer);mTimer=null}
+
+function rockShape(){const n=9,pts=[];for(let i=0;i<n;i++){const a=i/n*Math.PI*2,r=.75+Math.random()*.3;pts.push([Math.cos(a)*r,Math.sin(a)*r])}return pts}
+function reset(){ship={x:W/2,vx:0};rocks=[];golds=[];shields=[];parts=[];score=0;lives=3;runT=0;spawnR=0;spawnG=1;spawnS=12;inv=1;shieldT=0}
+function start(){musicGo();if(state==='ready'){state='play';reset()}else if(state==='over'&&t-overAt>.6){state='ready'}}
+function burst(x,y,col,n=14,sp=260){for(let i=0;i<n;i++){const a=Math.random()*7,v=Math.random()*sp;parts.push({x,y,vx:Math.cos(a)*v,vy:Math.sin(a)*v,l:.6+Math.random()*.4,col})}}
+function hit(){
+  if(inv>0||shieldT>0)return;
+  lives--;inv=1.6;burst(ship.x,H-90,'#ff8a5c',24);tone(40,.5,.25,'sawtooth',0,-12);hiss(.4,.25,400);
+  if(lives<=0){state='over';overAt=t;burst(ship.x,H-90,'#ffd27a',50,380);if(score>best){best=score;try{localStorage.setItem('driftBest',best)}catch(e){}}}
+}
+function update(dt){
+  t+=dt;
+  starsBg.forEach(s=>{s.y+=(state==='play'?160:50)*s.z*dt;if(s.y>H){s.y=0;s.x=Math.random()}});
+  parts.forEach(p=>{p.x+=p.vx*dt;p.y+=p.vy*dt;p.l-=dt});parts=parts.filter(p=>p.l>0);
+  if(state!=='play'||paused)return;
+  runT+=dt;inv=Math.max(0,inv-dt);shieldT=Math.max(0,shieldT-dt);
+  const diff=1+runT/40;
+  // steering
+  const dir=(keys.ArrowRight||keys.KeyD?1:0)-(keys.ArrowLeft||keys.KeyA?1:0);
+  if(dir)ship.vx+=dir*2600*dt;else if(pointerX!==null)ship.vx+=(pointerX-ship.x)*40*dt;
+  ship.vx*=Math.pow(.0009,dt);ship.vx=Math.max(-520,Math.min(520,ship.vx));
+  ship.x=Math.max(18,Math.min(W-18,ship.x+ship.vx*dt));
+  // spawning
+  spawnR-=dt;if(spawnR<=0){spawnR=Math.max(.22,.9/diff)*(0.6+Math.random()*.8);const r=14+Math.random()*22;rocks.push({x:Math.random()*W,y:-40,r,vy:(110+Math.random()*130)*Math.min(2.2,diff),vx:(Math.random()-.5)*40,rot:0,vr:(Math.random()-.5)*2,pts:rockShape()})}
+  spawnG-=dt;if(spawnG<=0){spawnG=1.1+Math.random()*1.4;golds.push({x:20+Math.random()*(W-40),y:-20,vy:150*Math.min(1.8,diff)})}
+  spawnS-=dt;if(spawnS<=0){spawnS=14+Math.random()*8;shields.push({x:30+Math.random()*(W-60),y:-20,vy:130})}
+  const sy=H-90;
+  rocks.forEach(r=>{r.y+=r.vy*dt;r.x+=r.vx*dt;r.rot+=r.vr*dt;
+    const dx=r.x-ship.x,dy=r.y-sy;if(dx*dx+dy*dy<(r.r*.85+12)**2&&!r.gone){if(shieldT>0){r.gone=true;burst(r.x,r.y,'#9fdcff',16);score+=5;tone(84,.12,.05,'square')}else hit()}});
+  rocks=rocks.filter(r=>r.y<H+60&&!r.gone);
+  golds.forEach(g=>{g.y+=g.vy*dt;const dx=g.x-ship.x,dy=g.y-sy;if(dx*dx+dy*dy<26*26){g.got=true;score+=10;burst(g.x,g.y,'#ffcf4a',10,160);tone(84,.12,.08,'square');tone(91,.18,.06,'square',.06)}});
+  golds=golds.filter(g=>g.y<H+30&&!g.got);
+  shields.forEach(s=>{s.y+=s.vy*dt;const dx=s.x-ship.x,dy=s.y-sy;if(dx*dx+dy*dy<28*28){s.got=true;shieldT=6;tone(72,.4,.08,'sine',0,12);tone(79,.4,.06,'sine',.08,12)}});
+  shields=shields.filter(s=>s.y<H+30&&!s.got);
+  score+=dt*2;
+}
+function starShape(x,y,r,rot=0){ctx.beginPath();for(let i=0;i<10;i++){const a=rot+i*Math.PI/5-Math.PI/2,rr=i%2?r*.45:r;ctx.lineTo(x+Math.cos(a)*rr,y+Math.sin(a)*rr)}ctx.closePath()}
+function draw(){
+  ctx.fillStyle='#050816';ctx.fillRect(0,0,W,H);
+  const neb=ctx.createRadialGradient(W*.75,H*.25,10,W*.75,H*.25,H*.6);neb.addColorStop(0,'#3b2a7a55');neb.addColorStop(1,'#05081600');ctx.fillStyle=neb;ctx.fillRect(0,0,W,H);
+  starsBg.forEach(s=>{ctx.fillStyle=`rgba(255,255,255,${s.z})`;ctx.fillRect(s.x*W,s.y,s.z*2,s.z*2+(state==='play'?s.z*6:0))});
+  // planet
+  ctx.fillStyle='#2a3a7a';ctx.beginPath();ctx.arc(W*.12,H*.2,46,0,7);ctx.fill();ctx.fillStyle='#3d52a3';ctx.beginPath();ctx.arc(W*.12-10,H*.2-10,38,0,7);ctx.fill();
+  golds.forEach(g=>{ctx.fillStyle='#ffcf4a';ctx.shadowColor='#ffcf4a';ctx.shadowBlur=14;starShape(g.x,g.y,12,t*2);ctx.fill();ctx.shadowBlur=0});
+  shields.forEach(s=>{ctx.strokeStyle='#5ee7ff';ctx.lineWidth=3;ctx.shadowColor='#5ee7ff';ctx.shadowBlur=14;ctx.beginPath();ctx.arc(s.x,s.y,12+Math.sin(t*6)*2,0,7);ctx.stroke();ctx.fillStyle='#5ee7ff';ctx.font='800 13px Nunito';ctx.textAlign='center';ctx.fillText('S',s.x,s.y+5);ctx.shadowBlur=0});
+  rocks.forEach(r=>{ctx.save();ctx.translate(r.x,r.y);ctx.rotate(r.rot);ctx.beginPath();r.pts.forEach(([a,b],i)=>i?ctx.lineTo(a*r.r,b*r.r):ctx.moveTo(a*r.r,b*r.r));ctx.closePath();
+    const g=ctx.createLinearGradient(-r.r,-r.r,r.r,r.r);g.addColorStop(0,'#b08a6a');g.addColorStop(1,'#5a4232');ctx.fillStyle=g;ctx.fill();
+    ctx.fillStyle='#00000033';ctx.beginPath();ctx.arc(r.r*.25,r.r*.1,r.r*.22,0,7);ctx.arc(-r.r*.3,-r.r*.3,r.r*.14,0,7);ctx.fill();ctx.restore()});
+  // ship
+  if(state==='play'&&!(inv>0&&Math.floor(t*12)%2)){
+    const x=ship.x,y=H-90,tilt=ship.vx/2000;
+    ctx.save();ctx.translate(x,y);ctx.rotate(tilt);
+    ctx.fillStyle=`hsl(${20+Math.random()*30} 100% 60%)`;ctx.beginPath();ctx.moveTo(-6,16);ctx.lineTo(0,30+Math.random()*10);ctx.lineTo(6,16);ctx.fill();
+    ctx.fillStyle='#e94f4f';ctx.beginPath();ctx.moveTo(-8,8);ctx.lineTo(-18,20);ctx.lineTo(-8,18);ctx.fill();ctx.beginPath();ctx.moveTo(8,8);ctx.lineTo(18,20);ctx.lineTo(8,18);ctx.fill();
+    ctx.fillStyle='#f1f4ff';ctx.beginPath();ctx.moveTo(0,-22);ctx.quadraticCurveTo(12,-6,9,18);ctx.lineTo(-9,18);ctx.quadraticCurveTo(-12,-6,0,-22);ctx.fill();
+    ctx.fillStyle='#5ec8ff';ctx.beginPath();ctx.arc(0,-4,5,0,7);ctx.fill();
+    ctx.restore();
+    if(shieldT>0){ctx.strokeStyle=`rgba(94,231,255,${shieldT<1.5?(Math.sin(t*20)+1)/2:.8})`;ctx.lineWidth=3;ctx.beginPath();ctx.arc(x,y,30,0,7);ctx.stroke()}
+  }
+  parts.forEach(p=>{ctx.globalAlpha=Math.max(0,p.l);ctx.fillStyle=p.col;ctx.fillRect(p.x-2,p.y-2,4,4)});ctx.globalAlpha=1;
+  const txt=(s,x,y,sz,c='#fff',al='center')=>{ctx.font=`800 ${sz}px Orbitron,sans-serif`;ctx.textAlign=al;ctx.fillStyle=c;ctx.fillText(s,x,y)};
+  if(state==='play'){txt(String(Math.floor(score)),16,36,22,'#fff','left');for(let i=0;i<3;i++){ctx.fillStyle=i<lives?'#e94f4f':'#ffffff33';ctx.beginPath();ctx.arc(W-24-i*22,28,7,0,7);ctx.fill()}
+    if(paused){ctx.fillStyle='#0009';ctx.fillRect(0,0,W,H);txt('Paused',W/2,H/2,34)}}
+  if(state==='ready'){txt('STAR DRIFT',W/2,H*.3,36,'#ffcf4a');txt('Tap or press Space',W/2,H*.4,16);txt('Best: '+best,W/2,H*.45,16,'#c3cbef')}
+  if(state==='over'){ctx.fillStyle='#050816cc';ctx.fillRect(W/2-150,H*.25,300,180);txt('Ship lost!',W/2,H*.25+50,28,'#ff8a5c');txt(String(Math.floor(score)),W/2,H*.25+105,44);txt(Math.floor(score)>=best&&best>0?'New best!':'Best: '+best,W/2,H*.25+140,15,'#c3cbef');txt('Tap to fly again',W/2,H*.25+165,13,'#c3cbef')}
+}
+let last=performance.now();
+function loop(now){const dt=Math.min(.033,(now-last)/1000);last=now;update(dt);draw();requestAnimationFrame(loop)}
+const toLocal=e=>{const r=scr.getBoundingClientRect();return(e.clientX-r.left)/scale};
+scr.addEventListener('pointerdown',e=>{e.preventDefault();scr.focus();if(state!=='play')start();pointerX=toLocal(e);scr.setPointerCapture&&scr.setPointerCapture(e.pointerId)});
+scr.addEventListener('pointermove',e=>{if(e.pointerType==='mouse'||e.buttons)pointerX=toLocal(e)});
+scr.addEventListener('pointerup',e=>{if(e.pointerType!=='mouse')pointerX=null});
+scr.addEventListener('pointerleave',()=>{pointerX=null});
+addEventListener('keydown',e=>{
+  if(['ArrowLeft','ArrowRight','KeyA','KeyD'].includes(e.code)){keys[e.code]=true;pointerX=null;e.preventDefault();if(state==='ready')start()}
+  else if(e.code==='Space'||e.code==='Enter'){e.preventDefault();if(state!=='play')start()}
+  else if(e.code==='KeyP'||e.code==='Escape'){if(state==='play'){paused=!paused;paused?musicHalt():musicGo()}}
+  else if(e.code==='KeyM')toggle();
+});
+addEventListener('keyup',e=>{keys[e.code]=false});
+function toggle(){sound=!sound;sndBtn.textContent='Sound: '+(sound?'on':'off');sound?musicGo():musicHalt();try{localStorage.setItem('arcadeSnd',sound?'1':'0')}catch(e){}}
+sndBtn.addEventListener('click',toggle);
+document.addEventListener('visibilitychange',()=>{if(document.hidden){musicHalt();if(state==='play')paused=true}});
+resize();reset();requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>

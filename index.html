@@ -3,274 +3,60 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Puffin Dash</title>
+<title>The Arcade</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Lilita+One&family=Nunito:wght@600;800&display=swap" rel="stylesheet">
 <style>
-/* VOICE: playful arcade, warm and cheeky
-   IDEA: a seaside arcade cabinet at sunset
-   PICTURE: the game itself, a puffin weaving between sea stacks
-   COLOUR and TYPE: deep sea teal, coral sun, sandstone; Lilita One + Nunito
-   LAYOUT: modest title, cabinet centred, controls hint beneath */
-:root{color-scheme:light dark;--bg:light-dark(#0f4c5c,#082a33);--ink:#fff6ea;--coral:#ff7a4d;--sand:#f2c98f;--cab:light-dark(#0a3440,#051c22)}
-:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+/* VOICE: bright, welcoming, a row of cabinets lit up
+   IDEA: a little arcade hall, each game a lit cabinet screen
+   PICTURE: each card is a mini scene of its game
+   COLOUR and TYPE: deep night purple hall, each card in its game's colours; Lilita One + Nunito
+   LAYOUT: title band, grid of game cards, footer */
+:root{color-scheme:dark;--bg:#120c24;--ink:#fbf7ff;--hot:#ffd23f}
 *{box-sizing:border-box;min-width:0}
-html,body{height:100%}
-body{margin:0;background:radial-gradient(120% 80% at 50% 0%,color-mix(in srgb,var(--coral) 35%,var(--bg)),var(--bg) 60%);color:var(--ink);font:16px/1.5 Nunito,system-ui,sans-serif;overflow-x:clip;display:flex;flex-direction:column;align-items:center}
+body{margin:0;background:radial-gradient(110% 60% at 50% 0%,#3a1f6b,var(--bg) 65%);color:var(--ink);font:16px/1.55 Nunito,system-ui,sans-serif;min-height:100vh;overflow-x:clip}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.band{padding:clamp(28px,5vw,56px) max(5vw,16px) 20px;max-width:1240px;margin:0 auto}
+h1{font:400 clamp(40px,8vw,72px)/1.02 "Lilita One",sans-serif;margin:0;text-shadow:0 4px 0 #6b2fd1,0 0 40px #b07bff66}
+.band p{margin:10px 0 0;font-size:17px;color:#d9cff5;max-width:60ch}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,260px),1fr));gap:18px;padding:12px max(5vw,16px) 48px;max-width:1240px;margin:0 auto}
+.card{display:flex;flex-direction:column;border-radius:20px;overflow:hidden;background:#1d1438;color:inherit;text-decoration:none;box-shadow:0 10px 30px #0007,inset 0 0 0 2px #ffffff14;transition:transform .15s ease,box-shadow .15s ease}
+.card:hover,.card:focus-visible{transform:translateY(-4px);box-shadow:0 16px 40px #000a,inset 0 0 0 3px var(--hot);outline:none}
+.card svg{display:block;width:100%;height:auto;aspect-ratio:16/10}
+.card div{padding:14px 16px 18px}
+.card h2{font:400 24px/1.1 "Lilita One",sans-serif;margin:0 0 4px}
+.card span{font-size:15px;color:#d9cff5}
+.tag{display:inline-block;margin-top:10px;font-size:13px;font-weight:800;background:#ffffff1a;border-radius:999px;padding:3px 10px;color:#fff}
+footer{text-align:center;color:#a99cc9;font-size:14px;padding:0 16px 32px}
 </style>
 </head>
 <body>
-<style>
-header{width:min(100%,520px);padding:16px 16px 8px;display:flex;align-items:baseline;justify-content:space-between;gap:12px}
-h1{font:400 clamp(30px,6vw,40px)/1.05 "Lilita One",system-ui,sans-serif;margin:0;letter-spacing:.5px}
-.best{font-weight:800;color:var(--sand);white-space:nowrap}
-.cab{width:min(100% - 24px,480px);flex:1;max-height:760px;min-height:420px;background:var(--cab);border-radius:22px;padding:10px;box-shadow:0 20px 50px #0007,inset 0 2px 0 #ffffff22;display:flex}
-.screen{position:relative;flex:1;border-radius:14px;overflow:hidden;touch-action:manipulation;cursor:pointer;outline:none}
-.screen:focus-visible{box-shadow:0 0 0 3px var(--sand)}
-.screen canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
-.bar{width:min(100% - 24px,480px);display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;padding:12px 4px 20px;font-size:14px;opacity:.9}
-.bar kbd{font:800 13px Nunito,sans-serif;background:#ffffff1f;border-radius:6px;padding:2px 7px}
-button{font:800 15px Nunito,sans-serif;color:#2a1408;background:var(--sand);border:0;border-radius:12px;min-height:44px;padding:0 16px;cursor:pointer}
-button:focus-visible{outline:3px solid var(--coral);outline-offset:2px}
-</style>
-<header><h1>Puffin Dash</h1><a href="bounce/" style="color:var(--sand);font-weight:800;font-size:14px">Beat Bounce</a><span class="best">Best: <span id="bestTxt">0</span></span></header>
-<div class="cab"><div class="screen" id="screen" tabindex="0" aria-label="Game screen. Press space or tap to flap."><canvas id="c"></canvas></div></div>
-<div class="bar"><span><kbd>Space</kbd> / tap to flap · <kbd>P</kbd> pause · <kbd>M</kbd> sound</span><button id="snd" type="button">Sound: on</button></div>
-
-<script>
-{
-const cv=document.getElementById('c'),ctx=cv.getContext('2d'),scr=document.getElementById('screen');
-const bestTxt=document.getElementById('bestTxt'),sndBtn=document.getElementById('snd');
-const H=640;let W=400,scale=1;
-const G=1500,FLAP=-440,GAP0=170,GAPMIN=128,SPEED0=150,STACKW=68,SPACING=230,GROUND=70;
-let state='ready',bird,stacks,score,best=0,speed,t=0,flash=0,paused=false,sound=true,parts=[],bob=0;
-try{best=+localStorage.getItem('puffinBest')||0;sound=localStorage.getItem('puffinSnd')!=='0'}catch(e){}
-bestTxt.textContent=best;sndBtn.textContent='Sound: '+(sound?'on':'off');
-
-// background layers
-const clouds=Array.from({length:6},(_,i)=>({x:Math.random()*600,y:40+Math.random()*180,s:.6+Math.random()*.8}));
-const isles=Array.from({length:5},(_,i)=>({x:i*160+Math.random()*60,w:90+Math.random()*90,h:30+Math.random()*50}));
-
-function resize(){
-  const r=scr.getBoundingClientRect(),dpr=Math.min(devicePixelRatio||1,2);
-  scale=r.height/H;W=Math.max(300,Math.min(720,r.width/scale));
-  cv.width=Math.round(r.width*dpr);cv.height=Math.round(r.height*dpr);
-  ctx.setTransform(dpr*scale,0,0,dpr*scale,0,0);
-}
-const ro=new ResizeObserver(()=>{resize();if(state!=='play')draw()});ro.observe(scr);
-
-function reset(){
-  bird={x:W*.3,y:H*.42,vy:0,r:15,rot:0,wing:0};stacks=[];score=0;speed=SPEED0;parts=[];
-  for(let i=0;i<4;i++)addStack(W+120+i*SPACING);
-}
-function gapSize(){return Math.max(GAPMIN,GAP0-score*1.6)}
-function addStack(x){
-  const g=gapSize(),min=70,max=H-GROUND-70-g;
-  const prev=stacks.length?stacks[stacks.length-1].top:H*.3;
-  let top=prev+(Math.random()*2-1)*170;top=Math.max(min,Math.min(max,top));
-  stacks.push({x,top,gap:g,passed:false,seed:Math.random()});
-}
-
-// audio
-let ac=null;
-function beep(f1,f2,d,type='square',v=.08){
-  if(!sound)return;
-  try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();
-    const o=ac.createOscillator(),g=ac.createGain(),n=ac.currentTime;
-    o.type=type;o.frequency.setValueAtTime(f1,n);o.frequency.exponentialRampToValueAtTime(f2,n+d);
-    g.gain.setValueAtTime(v,n);g.gain.exponentialRampToValueAtTime(.001,n+d);
-    o.connect(g).connect(ac.destination);o.start(n);o.stop(n+d);
-  }catch(e){}
-}
-
-// background tune: an original seaside loop in C major
-let mTimer=null,mNext=0,mStep=0;
-const MP=[[0,4,7],[-3,0,4],[5,9,12],[7,11,14]];
-const MM=[7,null,4,null,7,null,9,null,7,null,4,null,2,null,null,null,4,null,5,null,7,null,12,null,11,null,9,null,7,null,null,null];
-function pl(tm,n,d,v,type='triangle'){const o=ac.createOscillator(),g=ac.createGain();o.type=type;o.frequency.value=440*Math.pow(2,(n-69)/12);g.gain.setValueAtTime(.0001,tm);g.gain.linearRampToValueAtTime(v,tm+.01);g.gain.exponentialRampToValueAtTime(.001,tm+d);o.connect(g).connect(ac.destination);o.start(tm);o.stop(tm+d+.05)}
-function mSched(){
-  const sx=60/112/4;
-  while(mNext<ac.currentTime+.12){
-    const s=mStep%16,ch=MP[Math.floor(mStep/16)%4],tm=mNext;
-    if(s%8===0)pl(tm,48+ch[0],sx*3.5,.14,'sine');
-    if(s%8===4)pl(tm,55+ch[0],sx*2,.08,'sine');
-    if(s%2===0)pl(tm,60+ch[(s/2)%3],sx*1.6,.035);
-    if(s%4===2)pl(tm,96,sx*.3,.012,'square');
-    const m=MM[mStep%32];if(m!==null&&mStep>=32)pl(tm,72+m,sx*2.8,.07);
-    mNext+=sx;mStep++;
-  }
-}
-function musicGo(){
-  if(!sound||mTimer)return;
-  try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();ac.resume&&ac.resume()}catch(e){return}
-  mNext=ac.currentTime+.05;mSched();mTimer=setInterval(mSched,25);
-}
-function musicHalt(){clearInterval(mTimer);mTimer=null}
-
-function flap(){
-  if(paused)return;
-  musicGo();
-  if(state==='ready'){state='play';reset();}
-  else if(state==='over'){if(t-overAt<.45)return;state='ready';reset();draw();return;}
-  bird.vy=FLAP;bird.wing=1;beep(520,880,.09,'triangle',.07);
-  for(let i=0;i<4;i++)parts.push({x:bird.x-10,y:bird.y+6,vx:-60-Math.random()*60,vy:Math.random()*80-20,l:.4});
-}
-let overAt=0;
-function die(){
-  if(state!=='play')return;
-  state='over';overAt=t;flash=1;bird.vy=Math.min(bird.vy,-200);
-  beep(300,70,.4,'sawtooth',.08);
-  if(score>best){best=score;bestTxt.textContent=best;try{localStorage.setItem('puffinBest',best)}catch(e){}}
-}
-
-function update(dt){
-  t+=dt;bob+=dt;
-  flash=Math.max(0,flash-dt*3);
-  parts.forEach(p=>{p.x+=p.vx*dt;p.y+=p.vy*dt;p.l-=dt});parts=parts.filter(p=>p.l>0);
-  clouds.forEach(c=>{c.x-=(state==='play'?14:6)*c.s*dt;if(c.x<-120)c.x=W+60});
-  if(state==='ready'){bird.y=H*.42+Math.sin(bob*3)*8;bird.wing=(Math.sin(bob*10)+1)/2;return}
-  if(state==='play'){
-    isles.forEach(s=>{s.x-=speed*.25*dt;if(s.x+s.w<0)s.x+=800});
-    speed=SPEED0+Math.min(90,score*3);
-    stacks.forEach(s=>{s.x-=speed*dt;
-      if(!s.passed&&s.x+STACKW<bird.x){s.passed=true;score++;beep(880,1320,.08,'square',.05)}});
-    if(stacks[0].x<-STACKW-10){stacks.shift();addStack(stacks[stacks.length-1].x+SPACING)}
-  }
-  bird.vy+=G*dt;bird.y+=bird.vy*dt;bird.wing=Math.max(0,bird.wing-dt*5);
-  bird.rot=Math.max(-.5,Math.min(1.3,bird.vy/600));
-  if(state==='play'){
-    if(bird.y-bird.r<-40)bird.y=bird.r-40;
-    for(const s of stacks){
-      if(bird.x+bird.r-3>s.x&&bird.x-bird.r+3<s.x+STACKW){
-        if(bird.y-bird.r+3<s.top||bird.y+bird.r-3>s.top+s.gap){die();break}
-      }
-    }
-  }
-  if(bird.y+bird.r>H-GROUND){bird.y=H-GROUND-bird.r;bird.vy=0;die()}
-}
-
-// drawing
-function sky(){
-  const g=ctx.createLinearGradient(0,0,0,H);
-  g.addColorStop(0,'#2b5f8a');g.addColorStop(.45,'#f08a6a');g.addColorStop(.72,'#ffd19a');
-  ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
-  // sun
-  const sx=W*.72,sy=H*.56;
-  const sg=ctx.createRadialGradient(sx,sy,10,sx,sy,120);sg.addColorStop(0,'#fff1c9');sg.addColorStop(.35,'#ffc27a');sg.addColorStop(1,'#ffc27a00');
-  ctx.fillStyle=sg;ctx.beginPath();ctx.arc(sx,sy,120,0,7);ctx.fill();
-  ctx.fillStyle='#fff3d6';ctx.beginPath();ctx.arc(sx,sy,38,0,7);ctx.fill();
-  // clouds
-  ctx.fillStyle='#ffe7d5aa';
-  clouds.forEach(c=>{ctx.beginPath();ctx.ellipse(c.x,c.y,40*c.s,11*c.s,0,0,7);ctx.ellipse(c.x+22*c.s,c.y-6*c.s,26*c.s,10*c.s,0,0,7);ctx.fill()});
-  // distant isles + sea
-  const seaY=H*.66;
-  ctx.fillStyle='#7a4e6a';
-  isles.forEach(s=>{let x=((s.x%800)+800)%800-100;ctx.beginPath();ctx.moveTo(x,seaY);ctx.quadraticCurveTo(x+s.w*.3,seaY-s.h,x+s.w*.55,seaY-s.h*.8);ctx.quadraticCurveTo(x+s.w*.8,seaY-s.h*.6,x+s.w,seaY);ctx.fill()});
-  const sea=ctx.createLinearGradient(0,seaY,0,H);sea.addColorStop(0,'#3c7d93');sea.addColorStop(1,'#123f52');
-  ctx.fillStyle=sea;ctx.fillRect(0,seaY,W,H-seaY);
-  ctx.fillStyle='#ffd9a655';
-  for(let i=0;i<7;i++){const y=seaY+8+i*12,w=60-i*6;ctx.fillRect(sx-w/2+Math.sin(t*2+i)*6,y,w,2)}
-}
-function rr(x,y,w,h,r){ctx.beginPath();ctx.roundRect?ctx.roundRect(x,y,w,h,r):ctx.rect(x,y,w,h)}
-function stack(s){
-  const x=s.x,w=STACKW,b=s.top+s.gap,base=H-GROUND;
-  const body=(y0,y1,cap)=>{
-    const g=ctx.createLinearGradient(x,0,x+w,0);g.addColorStop(0,'#f7d9a8');g.addColorStop(.35,'#e2b27a');g.addColorStop(1,'#9c6a45');
-    ctx.fillStyle=g;rr(x,y0,w,y1-y0,6);ctx.fill();
-    ctx.strokeStyle='#8a5a3a55';ctx.lineWidth=2;
-    for(let y=y0+22;y<y1-8;y+=26){ctx.beginPath();ctx.moveTo(x+6,y);ctx.lineTo(x+w-8,y+((y*7+s.seed*40)%6)-3);ctx.stroke()}
-    // grassy cap
-    ctx.fillStyle='#6fae5c';rr(x-6,cap-9,w+12,18,9);ctx.fill();
-    ctx.fillStyle='#a6d98a';rr(x-2,cap-8,w*.6,5,3);ctx.fill();
-  };
-  body(-10,s.top,s.top);
-  body(b,base+10,b);
-}
-function ground(){
-  const y=H-GROUND;
-  ctx.fillStyle='#e8c48c';ctx.fillRect(0,y,W,GROUND);
-  ctx.fillStyle='#c99a62';ctx.fillRect(0,y,W,6);
-  ctx.fillStyle='#d9b07a';
-  const off=state==='play'?(t*speed)%40:0;
-  for(let x=-off;x<W;x+=40){ctx.beginPath();ctx.ellipse(x+20,y+30,10,3,0,0,7);ctx.fill()}
-}
-function puffin(){
-  const b=bird;ctx.save();ctx.translate(b.x,b.y);ctx.rotate(b.rot);
-  // shadow body
-  ctx.fillStyle='#1c1c26';ctx.beginPath();ctx.ellipse(0,0,19,16,0,0,7);ctx.fill();
-  // white belly + face
-  ctx.fillStyle='#fffaf0';ctx.beginPath();ctx.ellipse(3,5,13,10,.2,0,7);ctx.fill();
-  ctx.beginPath();ctx.ellipse(8,-4,9,8,0,0,7);ctx.fill();
-  // wing
-  const wa=-.3-b.wing*1.1;
-  ctx.save();ctx.translate(-4,0);ctx.rotate(wa);ctx.fillStyle='#2f3040';ctx.beginPath();ctx.ellipse(-6,0,12,6,0,0,7);ctx.fill();ctx.restore();
-  // eye
-  ctx.fillStyle='#1c1c26';ctx.beginPath();ctx.arc(10,-6,2.6,0,7);ctx.fill();
-  ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(10.8,-6.8,.9,0,7);ctx.fill();
-  // beak
-  ctx.fillStyle='#ff7a3d';ctx.beginPath();ctx.moveTo(15,-6);ctx.quadraticCurveTo(27,-2,15,5);ctx.closePath();ctx.fill();
-  ctx.fillStyle='#ffc23d';ctx.beginPath();ctx.moveTo(15,-1);ctx.lineTo(22,0);ctx.lineTo(15,2);ctx.fill();
-  // feet
-  ctx.fillStyle='#ff7a3d';ctx.beginPath();ctx.ellipse(-8,15,5,2.5,.3,0,7);ctx.fill();
-  ctx.restore();
-}
-function text(s,x,y,size,fill='#fff6ea',align='center'){
-  ctx.font=`${size}px "Lilita One",system-ui,sans-serif`;ctx.textAlign=align;ctx.lineJoin='round';
-  ctx.lineWidth=size/6;ctx.strokeStyle='#3a1d12';ctx.strokeText(s,x,y);ctx.fillStyle=fill;ctx.fillText(s,x,y);
-}
-function panel(lines){
-  const w=Math.min(300,W-40),h=190,x=(W-w)/2,y=H*.26;
-  ctx.fillStyle='#0a3440e6';rr(x,y,w,h,18);ctx.fill();
-  ctx.strokeStyle='#f2c98f';ctx.lineWidth=3;rr(x,y,w,h,18);ctx.stroke();
-  lines(x,y,w,h);
-}
-function draw(){
-  sky();stacks&&stacks.forEach(stack);ground();
-  ctx.fillStyle='#ffffffaa';parts.forEach(p=>{ctx.globalAlpha=p.l*2;ctx.beginPath();ctx.arc(p.x,p.y,3,0,7);ctx.fill()});ctx.globalAlpha=1;
-  puffin();
-  if(state==='play')text(String(score),W/2,90,56);
-  if(state==='ready'){
-    text('Puffin Dash',W/2,H*.2,44,'#ffe3b0');
-    text('Tap or press Space',W/2,H*.62,24);
-    text('to flap',W/2,H*.62+30,24);
-  }
-  if(state==='over'){
-    panel((x,y,w,h)=>{
-      text('Splash!',W/2,y+52,38,'#ff9a6d');
-      ctx.font='800 16px Nunito,sans-serif';ctx.fillStyle='#f2c98f';ctx.textAlign='center';
-      ctx.fillText('SCORE',W/2-w/4,y+92);ctx.fillText('BEST',W/2+w/4,y+92);
-      text(String(score),W/2-w/4,y+130,36);text(String(best),W/2+w/4,y+130,36,score>=best&&score>0?'#ffe066':'#fff6ea');
-      ctx.font='600 15px Nunito,sans-serif';ctx.fillStyle='#fff6eacc';
-      ctx.fillText(score>=best&&score>0?'New best! Tap to go again':'Tap to try again',W/2,y+168);
-    });
-  }
-  if(paused){ctx.fillStyle='#0008';ctx.fillRect(0,0,W,H);text('Paused',W/2,H/2,48);ctx.font='600 16px Nunito,sans-serif';ctx.fillStyle='#fff';ctx.textAlign='center';ctx.fillText('Press P to resume',W/2,H/2+36)}
-  if(flash){ctx.fillStyle=`rgba(255,255,255,${flash*.7})`;ctx.fillRect(0,0,W,H)}
-}
-
-let last=performance.now();
-function loop(now){
-  let dt=Math.min(.033,(now-last)/1000);last=now;
-  if(!paused)update(dt);
-  draw();requestAnimationFrame(loop);
-}
-
-function togglePause(){if(state==='play'){paused=!paused;paused?musicHalt():musicGo()}}
-function toggleSound(){sound=!sound;sound?musicGo():musicHalt();sndBtn.textContent='Sound: '+(sound?'on':'off');try{localStorage.setItem('puffinSnd',sound?'1':'0')}catch(e){}}
-scr.addEventListener('pointerdown',e=>{e.preventDefault();scr.focus();flap()});
-addEventListener('keydown',e=>{
-  if(e.code==='Space'||e.code==='ArrowUp'||e.code==='KeyW'){e.preventDefault();if(!e.repeat)flap()}
-  else if(e.code==='KeyP'||e.code==='Escape')togglePause();
-  else if(e.code==='KeyM')toggleSound();
-});
-sndBtn.addEventListener('click',toggleSound);
-document.addEventListener('visibilitychange',()=>{if(document.hidden){musicHalt();if(state==='play')paused=true}});
-
-resize();reset();
-if(document.fonts)document.fonts.ready.then(draw);
-requestAnimationFrame(loop);
-}
-</script>
+<section class="band">
+  <h1>The Arcade</h1>
+  <p>Five quick games, each with its own music. Pick one and press play. Your best scores are saved in this browser.</p>
+</section>
+<main class="grid">
+  <a class="card" href="bounce/">
+    <svg viewBox="0 0 320 200" aria-hidden="true"><defs><linearGradient id="g1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a0f3d"/><stop offset="1" stop-color="#7a1f6e"/></linearGradient></defs><rect width="320" height="200" fill="url(#g1)"/><rect x="40" y="30" width="60" height="60" fill="none" stroke="#ff8ef0" stroke-opacity=".25" stroke-width="3" transform="rotate(20 70 60)"/><rect x="220" y="20" width="44" height="44" fill="none" stroke="#ff8ef0" stroke-opacity=".25" stroke-width="3" transform="rotate(-15 242 42)"/><rect y="150" width="320" height="50" fill="#1a0820"/><line x1="0" y1="150" x2="320" y2="150" stroke="#ff6ee6" stroke-width="4"/><rect x="190" y="110" width="40" height="40" fill="#1a0820" stroke="#ff6ee6" stroke-width="3"/><path d="M240 150l14-30 14 30zM268 150l14-30 14 30z" fill="#0b0b14" stroke="#fff" stroke-width="3"/><circle cx="110" cy="95" r="16" fill="#8cff5a"/><rect x="94" y="91" width="32" height="8" fill="#0b0b14" transform="rotate(30 110 95)"/><circle cx="110" cy="95" r="4" fill="#fff"/></svg>
+    <div><h2>Beat Bounce</h2><span>Jump spikes in time with the music across three levels.</span><br><b class="tag">Rhythm runner</b></div>
+  </a>
+  <a class="card" href="puffin/">
+    <svg viewBox="0 0 320 200" aria-hidden="true"><defs><linearGradient id="g2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2b5f8a"/><stop offset=".55" stop-color="#f08a6a"/><stop offset="1" stop-color="#ffd19a"/></linearGradient></defs><rect width="320" height="200" fill="url(#g2)"/><circle cx="240" cy="130" r="30" fill="#fff3d6"/><rect y="130" width="320" height="70" fill="#2b6a80"/><rect x="200" y="-5" width="44" height="70" rx="6" fill="#e2b27a"/><rect x="194" y="58" width="56" height="14" rx="7" fill="#6fae5c"/><rect x="200" y="130" width="44" height="80" rx="6" fill="#e2b27a"/><rect x="194" y="124" width="56" height="14" rx="7" fill="#6fae5c"/><rect y="176" width="320" height="24" fill="#e8c48c"/><g transform="translate(110 92) rotate(-12)"><ellipse rx="19" ry="16" fill="#1c1c26"/><ellipse cx="3" cy="5" rx="13" ry="10" fill="#fffaf0"/><ellipse cx="8" cy="-4" rx="9" ry="8" fill="#fffaf0"/><circle cx="10" cy="-6" r="2.6" fill="#1c1c26"/><path d="M15-6Q27-2 15 5z" fill="#ff7a3d"/><ellipse cx="-10" cy="-4" rx="12" ry="6" fill="#2f3040" transform="rotate(-40 -10 -4)"/></g></svg>
+    <div><h2>Puffin Dash</h2><span>Flap a puffin between sea stacks at sunset.</span><br><b class="tag">One-tap flyer</b></div>
+  </a>
+  <a class="card" href="stack/">
+    <svg viewBox="0 0 320 200" aria-hidden="true"><defs><linearGradient id="g3" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3a4fa0"/><stop offset="1" stop-color="#9fc6f0"/></linearGradient></defs><rect width="320" height="200" fill="url(#g3)"/><circle cx="60" cy="40" r="1.5" fill="#fff"/><circle cx="270" cy="30" r="1.5" fill="#fff"/><circle cx="230" cy="60" r="1" fill="#fff"/><rect y="180" width="320" height="20" fill="#2f6b4f"/><g><rect x="105" y="156" width="110" height="24" fill="hsl(200 75% 52%)"/><rect x="108" y="132" width="104" height="24" fill="hsl(211 75% 52%)"/><rect x="112" y="108" width="96" height="24" fill="hsl(222 75% 55%)"/><rect x="112" y="84" width="88" height="24" fill="hsl(233 75% 58%)"/><rect x="118" y="60" width="82" height="24" fill="hsl(244 75% 60%)"/><rect x="170" y="30" width="82" height="24" fill="hsl(255 75% 62%)"/></g><text x="160" y="24" text-anchor="middle" font-family="Fredoka,Nunito,sans-serif" font-weight="700" font-size="16" fill="#fff">Perfect!</text></svg>
+    <div><h2>Sky Stack</h2><span>Drop sliding blocks to build a tower into space.</span><br><b class="tag">Timing</b></div>
+  </a>
+  <a class="card" href="drift/">
+    <svg viewBox="0 0 320 200" aria-hidden="true"><rect width="320" height="200" fill="#050816"/><circle cx="260" cy="50" r="70" fill="#3b2a7a" opacity=".35"/><g fill="#fff"><circle cx="30" cy="20" r="1.2"/><circle cx="90" cy="70" r="1"/><circle cx="150" cy="30" r="1.4"/><circle cx="210" cy="120" r="1"/><circle cx="290" cy="160" r="1.2"/><circle cx="50" cy="150" r="1"/></g><path d="M70 60l18-6 14 10 2 18-14 12-18-4-8-16z" fill="#8a6a50"/><path d="M220 90l12-4 10 7 1 12-10 8-12-3-5-11z" fill="#9b7a5e"/><path d="M150 40l3.5 7 7.5 1-5.5 5 1.5 7.5-7-3.5-7 3.5 1.5-7.5-5.5-5 7.5-1z" fill="#ffcf4a"/><g transform="translate(160 150)"><path d="M-6 16L0 32 6 16z" fill="#ff9a3d"/><path d="M-8 8l-10 12 10-2zM8 8l10 12-10-2z" fill="#e94f4f"/><path d="M0-22Q12-6 9 18H-9Q-12-6 0-22z" fill="#f1f4ff"/><circle cy="-4" r="5" fill="#5ec8ff"/></g></svg>
+    <div><h2>Star Drift</h2><span>Steer a rocket through an asteroid belt and grab stars.</span><br><b class="tag">Dodger</b></div>
+  </a>
+  <a class="card" href="serpent/">
+    <svg viewBox="0 0 320 200" aria-hidden="true"><rect width="320" height="200" fill="#071007"/><g stroke="#8cff5a" stroke-opacity=".08"><path d="M0 40H320M0 80H320M0 120H320M0 160H320M40 0V200M80 0V200M120 0V200M160 0V200M200 0V200M240 0V200M280 0V200"/></g><g fill="#8cff5a"><rect x="84" y="124" width="32" height="32" rx="8"/><rect x="124" y="124" width="32" height="32" rx="8" opacity=".9"/><rect x="164" y="124" width="32" height="32" rx="8" opacity=".85"/><rect x="164" y="84" width="32" height="32" rx="8" opacity=".8"/><rect x="164" y="44" width="32" height="32" rx="8" opacity=".7"/></g><circle cx="94" cy="134" r="3.5" fill="#071007"/><circle cx="94" cy="146" r="3.5" fill="#071007"/><circle cx="60" cy="142" r="12" fill="#ff4f9a"/><circle cx="260" cy="62" r="13" fill="#ffd23f"/></svg>
+    <div><h2>Neon Serpent</h2><span>Eat berries, grow longer, and don't bite your own tail.</span><br><b class="tag">Classic grid</b></div>
+  </a>
+</main>
+<footer>Made with Claude · all games, art and music are original</footer>
 </body>
 </html>

@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sky Stack</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: calm, satisfying, a little dreamy
+   IDEA: building a tower up through the sky, from day into space
+   PICTURE: the game itself, a growing stack of glossy blocks
+   COLOUR and TYPE: sky that darkens with height, block hues stepping round the wheel; Fredoka
+   LAYOUT: small title row, tall screen, hint beneath */
+:root{color-scheme:dark;--bg:#0d1430;--ink:#f5f7ff;--acc:#ffd166}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:linear-gradient(#18234f,var(--bg));color:var(--ink);font:16px/1.5 Fredoka,system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;overflow-x:clip}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+header{width:min(100% - 24px,520px);display:flex;justify-content:space-between;align-items:baseline;padding:14px 4px 8px;gap:12px}
+h1{margin:0;font:700 clamp(28px,6vw,38px)/1.05 Fredoka,sans-serif}
+header a{color:var(--acc);font-weight:700;font-size:15px}
+.cab{width:min(100% - 24px,480px);flex:1;max-height:780px;min-height:420px;background:#060a1c;border-radius:22px;padding:8px;box-shadow:0 20px 50px #0008;display:flex}
+.screen{position:relative;flex:1;border-radius:15px;overflow:hidden;touch-action:manipulation;cursor:pointer;outline:none}
+.screen:focus-visible{box-shadow:0 0 0 3px var(--acc)}
+canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.bar{width:min(100% - 24px,480px);display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;padding:12px 4px 20px;font-size:14px;color:#c8cff5}
+kbd{font:700 13px Fredoka,sans-serif;background:#ffffff1f;border-radius:6px;padding:2px 7px;color:#fff}
+button{font:700 15px Fredoka,sans-serif;background:var(--acc);color:#222;border:0;border-radius:12px;min-height:44px;padding:0 16px;cursor:pointer}
+button:focus-visible{outline:3px solid #fff;outline-offset:2px}
+</style>
+</head>
+<body>
+<header><h1>Sky Stack</h1><a href="../">All games</a></header>
+<div class="cab"><div class="screen" id="screen" tabindex="0" aria-label="Game screen. Press space or tap to drop the block."><canvas id="c"></canvas></div></div>
+<div class="bar"><span><kbd>Space</kbd> / tap to drop · line it up exactly for a perfect drop</span><button id="snd" type="button">Sound: on</button></div>
+<script>
+{
+const cv=document.getElementById('c'),ctx=cv.getContext('2d'),scr=document.getElementById('screen'),sndBtn=document.getElementById('snd');
+const H=640,BH=30,BASEW=210,MAXW=210;let W=360,scale=1;
+let blocks,cur,state='ready',camY=0,score=0,best=0,combo=0,debris=[],pops=[],t=0,sound=true,shake=0;
+try{best=+localStorage.getItem('stackBest')||0;sound=localStorage.getItem('arcadeSnd')!=='0'}catch(e){}
+sndBtn.textContent='Sound: '+(sound?'on':'off');
+const stars=Array.from({length:90},()=>({x:Math.random(),y:Math.random()*4000+900,r:Math.random()*1.6+.4}));
+function resize(){const r=scr.getBoundingClientRect(),d=Math.min(devicePixelRatio||1,2);scale=r.height/H;W=r.width/scale;cv.width=Math.round(r.width*d);cv.height=Math.round(r.height*d);ctx.setTransform(d*scale,0,0,d*scale,0,0)}
+const ro=new ResizeObserver(resize);ro.observe(scr);
+
+/* audio */
+let ac=null,mTimer=null,mNext=0,mStep=0;
+function A(){if(!ac)try{ac=new (window.AudioContext||window.webkitAudioContext)()}catch(e){}return ac}
+function tone(n,d,v,type='triangle',when=0){if(!sound||!A())return;const tm=ac.currentTime+when,o=ac.createOscillator(),g=ac.createGain();o.type=type;o.frequency.value=440*Math.pow(2,(n-69)/12);g.gain.setValueAtTime(.0001,tm);g.gain.linearRampToValueAtTime(v,tm+.01);g.gain.exponentialRampToValueAtTime(.001,tm+d);o.connect(g).connect(ac.destination);o.start(tm);o.stop(tm+d+.05)}
+const PENTA=[0,2,4,7,9];const pn=i=>60+PENTA[i%5]+12*Math.floor(i/5);
+const PROG=[[0,4,7],[9,12,16],[5,9,12],[7,11,14]];
+function mSched(){const sx=60/92/4;while(mNext<ac.currentTime+.12){const s=mStep%16,ch=PROG[Math.floor(mStep/16)%4],dt=mNext-ac.currentTime;
+  if(s===0)ch.forEach(c=>tone(48+c,sx*15,.025,'sine',dt));
+  if(s%3===0)tone(72+ch[(s/3)%3],sx*3,.025,'triangle',dt);
+  if(s===8)tone(36+ch[0],sx*6,.08,'sine',dt);
+  mNext+=sx;mStep++}}
+function musicGo(){if(!sound||mTimer||!A())return;ac.resume&&ac.resume();mNext=ac.currentTime+.05;mSched();mTimer=setInterval(mSched,25)}
+function musicHalt(){clearInterval(mTimer);mTimer=null}
+
+function reset(){
+  blocks=[{x:W/2-BASEW/2,w:BASEW,hue:200}];score=0;combo=0;debris=[];pops=[];camY=0;spawn();
+}
+function spawn(){
+  const prev=blocks[blocks.length-1],lvl=blocks.length,fromLeft=lvl%2===0;
+  const speed=Math.min(430,150+lvl*9);
+  cur={x:fromLeft?-prev.w:W,w:prev.w,dir:fromLeft?1:-1,speed,hue:(200+lvl*11)%360};
+}
+function drop(){
+  musicGo();
+  if(state==='ready'){state='play';reset();return}
+  if(state==='over'){if(t-overAt>.5){state='ready';reset()}return}
+  const prev=blocks[blocks.length-1];
+  let x=cur.x,w=cur.w;const diff=x-prev.x;
+  if(Math.abs(diff)<5){
+    x=prev.x;combo++;
+    if(combo>=3)w=Math.min(MAXW,w+10);
+    pops.push({x:x+w/2,y:blocks.length*BH,l:1,txt:combo>=3?'Perfect +'+combo:'Perfect!'});
+    tone(pn(4+combo),.35,.12,'triangle');tone(pn(6+combo),.35,.06,'sine',.06);
+  }else{
+    combo=0;
+    const l=Math.max(x,prev.x),r=Math.min(x+w,prev.x+prev.w);
+    if(r<=l){debris.push({x,w,y:blocks.length*BH,vy:0,vx:cur.dir*60,rot:0,hue:cur.hue});return over()}
+    const cut=diff>0?{x:r,w:x+w-r}:{x,w:l-x};
+    debris.push({...cut,y:blocks.length*BH,vy:0,vx:Math.sign(diff)*80,rot:0,hue:cur.hue});
+    x=l;w=r-l;tone(pn(blocks.length%10),.2,.1,'square');shake=.15;
+  }
+  blocks.push({x,w,hue:cur.hue});score=blocks.length-1;spawn();
+}
+let overAt=0;
+function over(){state='over';overAt=t;shake=.4;tone(40,.6,.25,'sawtooth');if(score>best){best=score;try{localStorage.setItem('stackBest',best)}catch(e){}}}
+
+function update(dt){
+  t+=dt;shake=Math.max(0,shake-dt);
+  if(state==='play'){cur.x+=cur.dir*cur.speed*dt;const lim=W-cur.w*.2;if(cur.x>lim){cur.x=lim;cur.dir=-1}if(cur.x<-cur.w*.8){cur.x=-cur.w*.8;cur.dir=1}}
+  debris.forEach(d=>{d.vy-=1400*dt;d.y+=d.vy*dt;d.x+=d.vx*dt;d.rot+=d.vx*.0004});debris=debris.filter(d=>d.y>camY-200);
+  pops.forEach(p=>{p.l-=dt*.8;p.y+=30*dt});pops=pops.filter(p=>p.l>0);
+  const target=Math.max(0,blocks.length*BH-H*.45);camY+=(target-camY)*Math.min(1,dt*5);
+}
+const sy=y=>H-90-(y-camY);
+function block(x,y,w,hue,a=1){
+  const top=sy(y)-BH,depth=10;ctx.globalAlpha=a;
+  ctx.fillStyle=`hsl(${hue} 70% 62%)`;ctx.beginPath();ctx.moveTo(x,top);ctx.lineTo(x+depth,top-depth);ctx.lineTo(x+w+depth,top-depth);ctx.lineTo(x+w,top);ctx.fill();
+  ctx.fillStyle=`hsl(${hue} 60% 38%)`;ctx.beginPath();ctx.moveTo(x+w,top);ctx.lineTo(x+w+depth,top-depth);ctx.lineTo(x+w+depth,top+BH-depth);ctx.lineTo(x+w,top+BH);ctx.fill();
+  const g=ctx.createLinearGradient(0,top,0,top+BH);g.addColorStop(0,`hsl(${hue} 75% 56%)`);g.addColorStop(1,`hsl(${hue} 70% 46%)`);
+  ctx.fillStyle=g;ctx.fillRect(x,top,w,BH);ctx.fillStyle='#ffffff30';ctx.fillRect(x,top,w,3);ctx.globalAlpha=1;
+}
+function draw(){
+  ctx.save();if(shake)ctx.translate((Math.random()-.5)*shake*24,0);
+  const h=Math.min(1,camY/2400);
+  const g=ctx.createLinearGradient(0,0,0,H);
+  g.addColorStop(0,`hsl(${215+h*30} ${70-h*30}% ${62-h*54}%)`);g.addColorStop(1,`hsl(${200+h*20} ${80-h*40}% ${82-h*60}%)`);
+  ctx.fillStyle=g;ctx.fillRect(-20,0,W+40,H);
+  ctx.fillStyle='#fff';stars.forEach(s=>{const y=sy(s.y);if(y>-5&&y<H){ctx.globalAlpha=Math.min(1,h*1.6)*(.5+.5*Math.sin(t*2+s.x*20));ctx.beginPath();ctx.arc(s.x*W,y,s.r,0,7);ctx.fill()}});ctx.globalAlpha=1;
+  // clouds low down
+  ctx.fillStyle='#ffffff55';for(let i=0;i<5;i++){const y=sy(300+i*260),x=((i*137+t*(8+i*3))%(W+200))-100;if(y>-40&&y<H+40){ctx.beginPath();ctx.ellipse(x,y,60,16,0,0,7);ctx.ellipse(x+40,y-8,40,14,0,0,7);ctx.fill()}}
+  // ground
+  const gy=sy(0);if(gy<H+10){ctx.fillStyle='#2f6b4f';ctx.fillRect(-20,gy,W+40,H);ctx.fillStyle='#3f8a63';ctx.fillRect(-20,gy,W+40,8)}
+  blocks.forEach((b,i)=>block(b.x,i*BH,b.w,b.hue));
+  if(state==='play')block(cur.x,blocks.length*BH,cur.w,cur.hue);
+  debris.forEach(d=>block(d.x,d.y,d.w,d.hue,.9));
+  ctx.textAlign='center';ctx.font='700 18px Fredoka,sans-serif';
+  pops.forEach(p=>{ctx.globalAlpha=p.l;ctx.fillStyle='#fff';ctx.fillText(p.txt,p.x,sy(p.y)-BH-18)});ctx.globalAlpha=1;
+  ctx.restore();
+  const big=(s,y,sz,c='#fff')=>{ctx.font=`700 ${sz}px Fredoka,sans-serif`;ctx.textAlign='center';ctx.lineWidth=sz/7;ctx.strokeStyle='#0b1030aa';ctx.strokeText(s,W/2,y);ctx.fillStyle=c;ctx.fillText(s,W/2,y)};
+  if(state==='play')big(String(score),80,60);
+  if(state==='ready'){big('Sky Stack',H*.22,46,'#ffd166');big('Tap to start',H*.3,24);big('Best: '+best,H*.35,20)}
+  if(state==='over'){ctx.fillStyle='#060a1ccc';ctx.fillRect(W/2-140,H*.2,280,190);big('Tower done!',H*.2+50,34,'#ffd166');big(String(score),H*.2+110,52);big(score>=best&&score>0?'New best!':'Best: '+best,H*.2+150,20);big('Tap to build again',H*.2+178,16)}
+}
+let last=performance.now();
+function loop(now){const dt=Math.min(.033,(now-last)/1000);last=now;update(dt);draw();requestAnimationFrame(loop)}
+scr.addEventListener('pointerdown',e=>{e.preventDefault();scr.focus();drop()});
+addEventListener('keydown',e=>{if(e.code==='Space'||e.code==='Enter'){e.preventDefault();if(!e.repeat)drop()}else if(e.code==='KeyM')toggle()});
+function toggle(){sound=!sound;sndBtn.textContent='Sound: '+(sound?'on':'off');sound?musicGo():musicHalt();try{localStorage.setItem('arcadeSnd',sound?'1':'0')}catch(e){}}
+sndBtn.addEventListener('click',toggle);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)musicHalt()});
+resize();reset();requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Neon Serpent</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Nunito:wght@600;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: retro, snappy, a bit cheeky
+   IDEA: an old glowing arcade grid
+   PICTURE: the game board itself, a green glowing serpent chasing berries
+   COLOUR and TYPE: near-black board, lime serpent, berry pink, gold bonus; Press Start 2P + Nunito
+   LAYOUT: small title row, square board, d-pad below on touch screens */
+:root{color-scheme:dark;--bg:#0a0f0a;--ink:#eaffea;--lime:#8cff5a;--pink:#ff4f9a;--gold:#ffd23f}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:radial-gradient(90% 60% at 50% 0%,#15301a,var(--bg) 70%);color:var(--ink);font:16px/1.5 Nunito,system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;min-height:100vh;overflow-x:clip}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+header{width:min(100% - 24px,560px);display:flex;justify-content:space-between;align-items:baseline;padding:14px 4px 8px;gap:12px}
+h1{margin:0;font:400 clamp(16px,4vw,24px)/1.3 "Press Start 2P",monospace;color:var(--lime);text-shadow:0 0 12px #8cff5a88}
+header a{color:var(--gold);font-weight:800;font-size:15px}
+.hud{width:min(100% - 24px,520px);display:flex;justify-content:space-between;font:400 12px/1.6 "Press Start 2P",monospace;padding:0 4px 8px}
+.cab{width:min(100% - 24px,520px,calc(100vh - 230px));min-width:280px;aspect-ratio:1;background:#000;border-radius:16px;padding:8px;box-shadow:0 0 0 2px #1f4a26,0 20px 50px #000a}
+.screen{position:relative;width:100%;height:100%;border-radius:10px;overflow:hidden;touch-action:none;outline:none;cursor:pointer}
+.screen:focus-visible{box-shadow:0 0 0 3px var(--gold)}
+canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.pad{display:none;grid-template-columns:repeat(3,64px);grid-template-rows:repeat(2,56px);gap:8px;justify-content:center;padding:14px 0 6px}
+.pad button{font-size:22px;background:#1b2e1d;color:var(--lime);border:2px solid #2f5a34;border-radius:14px;min-height:44px;cursor:pointer}
+.pad .u{grid-column:2}.pad .l{grid-column:1;grid-row:2}.pad .d{grid-column:2;grid-row:2}.pad .r{grid-column:3;grid-row:2}
+@media (pointer:coarse){.pad{display:grid}}
+.bar{width:min(100% - 24px,520px);display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;padding:12px 4px 20px;font-size:14px;color:#bfe6c0}
+kbd{font:800 13px Nunito,sans-serif;background:#ffffff1f;border-radius:6px;padding:2px 7px;color:#fff}
+.snd{font:800 15px Nunito,sans-serif;background:var(--lime);color:#122;border:0;border-radius:12px;min-height:44px;padding:0 16px;cursor:pointer}
+button:focus-visible{outline:3px solid #fff;outline-offset:2px}
+</style>
+</head>
+<body>
+<header><h1>Neon Serpent</h1><a href="../">All games</a></header>
+<div class="hud"><span>Score <span id="sc">0</span></span><span>Best <span id="bs">0</span></span></div>
+<div class="cab"><div class="screen" id="screen" tabindex="0" aria-label="Game board. Use arrow keys or swipe to turn."><canvas id="c"></canvas></div></div>
+<div class="pad" id="pad"><button class="u" data-d="0,-1" type="button" aria-label="Up">▲</button><button class="l" data-d="-1,0" type="button" aria-label="Left">◀</button><button class="d" data-d="0,1" type="button" aria-label="Down">▼</button><button class="r" data-d="1,0" type="button" aria-label="Right">▶</button></div>
+<div class="bar"><span><kbd>Arrows</kbd>/<kbd>WASD</kbd> or swipe · gold berries are worth 5 · <kbd>P</kbd> pause</span><button class="snd" id="snd" type="button">Sound: on</button></div>
+<script>
+{
+const cv=document.getElementById('c'),ctx=cv.getContext('2d'),scr=document.getElementById('screen'),sndBtn=document.getElementById('snd');
+const N=20;let px=400,cell=20;
+let snake,dir,queue,food,bonus,score,best=0,state='ready',acc=0,interval=.14,eaten=0,t=0,paused=false,parts=[],overAt=0,sound=true;
+try{best=+localStorage.getItem('serpentBest')||0;sound=localStorage.getItem('arcadeSnd')!=='0'}catch(e){}
+document.getElementById('bs').textContent=best;sndBtn.textContent='Sound: '+(sound?'on':'off');
+function resize(){const r=scr.getBoundingClientRect(),d=Math.min(devicePixelRatio||1,2);px=r.width;cell=px/N;cv.width=Math.round(r.width*d);cv.height=Math.round(r.height*d);ctx.setTransform(d,0,0,d,0,0)}
+const ro=new ResizeObserver(resize);ro.observe(scr);
+
+/* audio */
+let ac=null,mTimer=null,mNext=0,mStep=0;
+function A(){if(!ac)try{ac=new (window.AudioContext||window.webkitAudioContext)()}catch(e){}return ac}
+function tone(n,d,v,type='square',when=0){if(!sound||!A())return;const tm=ac.currentTime+when,o=ac.createOscillator(),g=ac.createGain();o.type=type;o.frequency.value=440*Math.pow(2,(n-69)/12);g.gain.setValueAtTime(.0001,tm);g.gain.linearRampToValueAtTime(v,tm+.005);g.gain.exponentialRampToValueAtTime(.001,tm+d);o.connect(g).connect(ac.destination);o.start(tm);o.stop(tm+d+.05)}
+const BASS=[0,0,7,0,5,5,3,5];const MEL=[12,null,15,12,null,10,7,null,12,null,15,17,15,null,12,null];
+function mSched(){const sx=60/126/4;while(mNext<ac.currentTime+.12){const s=mStep%16,bar=Math.floor(mStep/16)%4,dt=mNext-ac.currentTime,shift=[0,0,-4,-2][bar];
+  if(s%2===0)tone(45+shift+BASS[(s/2)%8],sx*1.6,.07,'triangle',dt);
+  if(s%4===0)tone(33,.08,.12,'sine',dt);
+  const m=MEL[s];if(m!==null&&mStep>=32)tone(69+shift+m-12,sx*1.4,.03,'square',dt);
+  mNext+=sx;mStep++}}
+function musicGo(){if(!sound||mTimer||!A())return;ac.resume&&ac.resume();mNext=ac.currentTime+.05;mSched();mTimer=setInterval(mSched,25)}
+function musicHalt(){clearInterval(mTimer);mTimer=null}
+
+function freeCell(){let c;do{c={x:Math.floor(Math.random()*N),y:Math.floor(Math.random()*N)}}while(snake.some(s=>s.x===c.x&&s.y===c.y)||(food&&food.x===c.x&&food.y===c.y));return c}
+function reset(){snake=[{x:7,y:10},{x:6,y:10},{x:5,y:10}];dir={x:1,y:0};queue=[];food=null;food=freeCell();bonus=null;score=0;eaten=0;interval=.14;acc=0;parts=[];setScore()}
+function setScore(){document.getElementById('sc').textContent=score;document.getElementById('bs').textContent=Math.max(best,score)}
+function start(){musicGo();if(state==='ready'){state='play';reset()}else if(state==='over'&&t-overAt>.5){state='ready';reset()}}
+function turn(x,y){
+  if(state!=='play'){start();if(state!=='play')return}
+  const last=queue.length?queue[queue.length-1]:dir;
+  if(last.x===-x&&last.y===-y||last.x===x&&last.y===y)return;
+  if(queue.length<3)queue.push({x,y});
+}
+function burst(cx,cy,col){for(let i=0;i<12;i++){const a=Math.random()*7,v=40+Math.random()*120;parts.push({x:(cx+.5)*cell,y:(cy+.5)*cell,vx:Math.cos(a)*v,vy:Math.sin(a)*v,l:.5,col})}}
+function tick(){
+  if(queue.length)dir=queue.shift();
+  const h={x:snake[0].x+dir.x,y:snake[0].y+dir.y};
+  const grow=food.x===h.x&&food.y===h.y,gb=bonus&&bonus.x===h.x&&bonus.y===h.y;
+  const body=grow?snake:snake.slice(0,-1);
+  if(h.x<0||h.y<0||h.x>=N||h.y>=N||body.some(s=>s.x===h.x&&s.y===h.y))return over();
+  snake.unshift(h);
+  if(grow){score++;eaten++;burst(h.x,h.y,'#ff4f9a');tone(76+Math.min(12,eaten%13),.1,.08);food=freeCell();interval=Math.max(.065,.14-eaten*.0025);
+    if(eaten%5===0)bonus={...freeCell(),life:6}}
+  else if(gb){score+=5;burst(h.x,h.y,'#ffd23f');tone(84,.1,.07);tone(88,.1,.07,'square',.07);tone(91,.15,.07,'square',.14);bonus=null}
+  else snake.pop();
+  setScore();
+}
+function over(){state='over';overAt=t;tone(52,.25,.12,'sawtooth');tone(45,.4,.12,'sawtooth',.18);snake.forEach(s=>burst(s.x,s.y,'#8cff5a'));
+  if(score>best){best=score;try{localStorage.setItem('serpentBest',best)}catch(e){}}setScore()}
+function update(dt){
+  t+=dt;parts.forEach(p=>{p.x+=p.vx*dt;p.y+=p.vy*dt;p.l-=dt});parts=parts.filter(p=>p.l>0);
+  if(state!=='play'||paused)return;
+  if(bonus){bonus.life-=dt;if(bonus.life<=0)bonus=null}
+  acc+=dt;while(acc>=interval&&state==='play'){acc-=interval;tick()}
+}
+function draw(){
+  ctx.fillStyle='#071007';ctx.fillRect(0,0,px,px);
+  ctx.strokeStyle='#8cff5a10';ctx.lineWidth=1;for(let i=1;i<N;i++){ctx.beginPath();ctx.moveTo(i*cell,0);ctx.lineTo(i*cell,px);ctx.moveTo(0,i*cell);ctx.lineTo(px,i*cell);ctx.stroke()}
+  if(!snake)return;
+  const berry=(c,col,r)=>{ctx.fillStyle=col;ctx.shadowColor=col;ctx.shadowBlur=14;ctx.beginPath();ctx.arc((c.x+.5)*cell,(c.y+.55)*cell,cell*r,0,7);ctx.fill();ctx.shadowBlur=0;ctx.fillStyle='#4fd65a';ctx.fillRect((c.x+.45)*cell,(c.y+.1)*cell,cell*.12,cell*.2)};
+  berry(food,'#ff4f9a',.32+Math.sin(t*6)*.03);
+  if(bonus&&(bonus.life>1.5||Math.floor(t*8)%2))berry(bonus,'#ffd23f',.38);
+  snake.forEach((s,i)=>{const k=1-i/snake.length*.55;ctx.fillStyle=`hsl(${100-i*1.2} 100% ${45+k*25}%)`;if(i===0){ctx.shadowColor='#8cff5a';ctx.shadowBlur=16}
+    const pad=cell*(i===0?.06:.12);ctx.beginPath();ctx.roundRect?ctx.roundRect(s.x*cell+pad,s.y*cell+pad,cell-pad*2,cell-pad*2,cell*.25):ctx.rect(s.x*cell+pad,s.y*cell+pad,cell-pad*2,cell-pad*2);ctx.fill();ctx.shadowBlur=0});
+  // eyes
+  const h=snake[0],ex=(h.x+.5)*cell,ey=(h.y+.5)*cell,ox=dir.y*cell*.2,oy=dir.x*cell*.2,fx=dir.x*cell*.18,fy=dir.y*cell*.18;
+  ctx.fillStyle='#071007';[1,-1].forEach(sg=>{ctx.beginPath();ctx.arc(ex+fx+ox*sg,ey+fy+oy*sg,cell*.09,0,7);ctx.fill()});
+  parts.forEach(p=>{ctx.globalAlpha=p.l*2;ctx.fillStyle=p.col;ctx.fillRect(p.x-2,p.y-2,4,4)});ctx.globalAlpha=1;
+  const txt=(s,y,sz,c='#eaffea')=>{ctx.font=`${sz}px "Press Start 2P",monospace`;ctx.textAlign='center';ctx.fillStyle=c;ctx.fillText(s,px/2,y)};
+  const f=px/400;
+  if(state==='ready'){ctx.fillStyle='#000a';ctx.fillRect(0,px*.3,px,px*.36);txt('NEON SERPENT',px*.42,18*f,'#8cff5a');txt('Press an arrow or swipe',px*.52,10*f);txt('to start',px*.58,10*f)}
+  if(state==='over'){ctx.fillStyle='#000b';ctx.fillRect(0,px*.3,px,px*.38);txt('GAME OVER',px*.41,20*f,'#ff4f9a');txt('Score '+score,px*.5,14*f);txt(score>=best&&score>0?'New best!':'Best '+best,px*.57,10*f,'#ffd23f');txt('Tap or press a key',px*.64,9*f)}
+  if(paused){ctx.fillStyle='#000a';ctx.fillRect(0,0,px,px);txt('PAUSED',px/2,20*f)}
+}
+let last=performance.now();
+function loop(now){const dt=Math.min(.05,(now-last)/1000);last=now;update(dt);draw();requestAnimationFrame(loop)}
+const KEYS={ArrowUp:[0,-1],KeyW:[0,-1],ArrowDown:[0,1],KeyS:[0,1],ArrowLeft:[-1,0],KeyA:[-1,0],ArrowRight:[1,0],KeyD:[1,0]};
+addEventListener('keydown',e=>{
+  if(KEYS[e.code]){e.preventDefault();turn(...KEYS[e.code])}
+  else if(e.code==='Space'||e.code==='Enter'){e.preventDefault();if(state!=='play')start()}
+  else if(e.code==='KeyP'||e.code==='Escape'){if(state==='play'){paused=!paused;paused?musicHalt():musicGo()}}
+  else if(e.code==='KeyM')toggle();
+});
+let sx0=null,sy0=null;
+scr.addEventListener('pointerdown',e=>{e.preventDefault();scr.focus();sx0=e.clientX;sy0=e.clientY;if(state!=='play')start()});
+scr.addEventListener('pointerup',e=>{if(sx0===null)return;const dx=e.clientX-sx0,dy=e.clientY-sy0;sx0=null;if(Math.max(Math.abs(dx),Math.abs(dy))<24)return;Math.abs(dx)>Math.abs(dy)?turn(Math.sign(dx),0):turn(0,Math.sign(dy))});
+document.getElementById('pad').addEventListener('pointerdown',e=>{const b=e.target.closest('button');if(!b)return;e.preventDefault();const[x,y]=b.dataset.d.split(',').map(Number);turn(x,y)});
+function toggle(){sound=!sound;sndBtn.textContent='Sound: '+(sound?'on':'off');sound?musicGo():musicHalt();try{localStorage.setItem('arcadeSnd',sound?'1':'0')}catch(e){}}
+sndBtn.addEventListener('click',toggle);
+document.addEventListener('visibilitychange',()=>{if(document.hidden){musicHalt();if(state==='play')paused=true}});
+resize();reset();requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>
